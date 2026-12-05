@@ -1,0 +1,1 @@
+PDF.js 6.5.438 from the official [`pdfjs-dist` package](https://www.npmjs.com/package/pdfjs-dist/v/6.5.438). The browser build, worker, character maps, and standard fonts are distributed unmodified. See `LICENSE` and the notices in the two asset directories.
