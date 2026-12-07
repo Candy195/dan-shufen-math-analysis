@@ -1,10 +1,12 @@
 (() => {
   const appOrigin = document.querySelector('meta[name="shufendan-parent"]')?.content;
+  const removedLearningPage = new RegExp(document.querySelector('meta[name="shufendan-removed-learning"]')?.content || '(?!)');
+  const removedResourcePage = new RegExp(document.querySelector('meta[name="shufendan-removed-resources"]')?.content || '(?!)');
   const compactQuestion = Boolean(appOrigin && parent !== window && window.name === 'dan-shufen-question');
   const removedSettings = new Set([
     'appearance', 'task-models', 'embedding', 'search', 'voice', 'multimodal',
     'starters', 'chat', 'attachments', 'video-learning', 'memory', 'tools', 'capabilities', 'agents',
-    'network', 'status', 'about',
+    'network', 'status', 'about', 'progress',
   ]);
   function settingsSection(url) {
     if (url.origin !== location.origin) return '';
@@ -14,13 +16,16 @@
   function isRemovedSettings(section) {
     return removedSettings.has(section) || section.startsWith('agent-');
   }
-  function isRemovedWorkspacePage(url) {
-    return url.origin === location.origin && /^\/(?:agents|partners|notebooks|co-writer)(?:\/|$)/.test(url.pathname);
+  function removedWorkspaceDestination(url) {
+    if (url.origin !== location.origin) return '';
+    if (removedResourcePage.test(url.pathname)) return '/space/chat-history';
+    if (/^\/(?:agents|partners|co-writer)(?:\/|$)/.test(url.pathname) || removedLearningPage.test(url.pathname)) return '/chat';
+    return '';
   }
   function redirectRemovedPage(url) {
-    if (isRemovedSettings(settingsSection(url))) location.replace('/settings/llm');
-    else if (isRemovedWorkspacePage(url)) location.replace('/chat');
-    else return false;
+    const destination = isRemovedSettings(settingsSection(url)) ? '/settings/llm' : removedWorkspaceDestination(url);
+    if (!destination) return false;
+    location.replace(destination);
     return true;
   }
   function questionTurn(turn) {
@@ -160,10 +165,99 @@
     }
   } catch {}
 
-  const logoSelector = 'img[src*="/brand/"], img[src*="%2Fbrand%2F"]';
+  const productName = /(?<![\w.@/\\-])(?:Open[ \t-]+)?Deep[ \t-]*Tutor(?![\w/\\-]|\.[a-z0-9])/gi;
+  const selfIntro = /((?:我是|我叫|我的名字是|\bI(?: am|['’]m)|\bMy name is)\s*[「『“"*]*\s*)(?:Open[ \t-]+)?Deep[ \t-]*Tutor(?![\w/\\-]|\.[a-z0-9])/gi;
+  const brandAttributes = ['aria-label', 'aria-description', 'title', 'alt', 'placeholder'];
+  const originalContent = 'pre, code, math, svg, script, style, textarea, [contenteditable]:not([contenteditable="false"]), [data-turn-bubble], a[href*="github.com/HKUDS/DeepTutor"]';
+  const brandingQueue = new Set();
   let context;
   let toolbar;
+  let materialTitle;
   let pending = false;
+  let reportedChat;
+  let reportedChatTitle;
+
+  function productCopy(text) {
+    return text.replace(productName, '蛋淑芬')
+      .replace(/知识中心|知識中心|\bKnowledge Center\b/g, name => ({ 知识中心: '知识库', 知識中心: '知識庫', 'Knowledge Center': 'Knowledge Base' })[name])
+      .replace(/在\s*蛋淑芬\s*任何地方收藏对话、研究报告或题目，都可以归档到这里的收藏夹。/g, '在蛋淑芬中收藏的对话、研究报告或题目，都可以归档到这里。');
+  }
+
+  function renameCopy(node) {
+    if (node.nodeType === Node.TEXT_NODE) {
+      const container = node.parentElement;
+      if (!container || container.closest(originalContent)) return;
+      const value = container.closest('.prose') ? node.data.replace(selfIntro, '$1蛋淑芬') : productCopy(node.data);
+      if (value !== node.data) node.data = value;
+    } else if (node.nodeType === Node.ELEMENT_NODE) {
+      if (node.closest('[data-turn-bubble], [contenteditable]:not([contenteditable="false"]), a[href*="github.com/HKUDS/DeepTutor"]')) return;
+      for (const attribute of brandAttributes) {
+        const value = node.getAttribute(attribute);
+        if (!value) continue;
+        const renamed = productCopy(value);
+        if (renamed !== value) node.setAttribute(attribute, renamed);
+      }
+    }
+  }
+
+  function renameProduct() {
+    const title = productCopy(document.title);
+    if (title !== document.title) document.title = title;
+    for (const root of brandingQueue) {
+      if (!root.isConnected) continue;
+      renameCopy(root);
+      if (root.nodeType !== Node.ELEMENT_NODE || root.matches(originalContent)) continue;
+      const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, node =>
+        node.nodeType === Node.ELEMENT_NODE && node.matches(originalContent) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT);
+      while (walker.nextNode()) renameCopy(walker.currentNode);
+    }
+    brandingQueue.clear();
+  }
+
+  function showMaterialTitle(path) {
+    const label = /^\/knowledge-bases(?:\/|$)/.test(path) ? '知识库' : /^\/notebooks(?:\/|$)/.test(path) ? '收藏夹' : '';
+    document.documentElement.toggleAttribute('data-sfd-material-page', Boolean(label));
+    const trigger = label && document.querySelector('.dt-page-bar button.dt-crumb.is-feature');
+    if (trigger && materialTitle?.isConnected && materialTitle.nextElementSibling === trigger.parentElement && materialTitle.textContent === label) return;
+    materialTitle?.remove();
+    materialTitle = undefined;
+    if (!trigger) return;
+    materialTitle = document.createElement('span');
+    materialTitle.className = 'dt-crumb is-feature sfd-material-title';
+    const icon = trigger.querySelector('svg')?.cloneNode(true);
+    if (icon) {
+      icon.setAttribute('aria-hidden', 'true');
+      materialTitle.append(icon);
+    }
+    materialTitle.append(label);
+    trigger.parentElement.before(materialTitle);
+  }
+
+  function reportWorkspaceRoute() {
+    const path = location.pathname.replace(/\/$/, '');
+    const isChat = /^\/chat(?:\/[\w-]+)?$/.test(path);
+    if (appOrigin) {
+      const root = document.documentElement;
+      root.toggleAttribute('data-sfd-chat-page', isChat);
+      root.toggleAttribute('data-sfd-history-page', path === '/space/chat-history');
+      root.toggleAttribute('data-sfd-calendar-page', path === '/calendar');
+      root.toggleAttribute('data-sfd-kanban-page', path === '/kanban');
+      showMaterialTitle(path);
+    }
+    if (!compactQuestion) return;
+    if (!isChat) {
+      reportedChat = undefined;
+      reportedChatTitle = undefined;
+      return;
+    }
+    const workspace = new URLSearchParams(location.search).get('dt_workspace');
+    const current = workspace ? path + '?dt_workspace=' + encodeURIComponent(workspace) : path;
+    const title = path !== '/chat' ? document.querySelector('.dt-page-bar-instance .dt-crumb.is-instance')?.textContent.trim() : undefined;
+    if (current === reportedChat && title === reportedChatTitle) return;
+    reportedChat = current;
+    reportedChatTitle = title;
+    parent.postMessage({ type: 'shufendan:chat-location', path: current, title }, appOrigin);
+  }
 
   function dismissSponsorAnnouncement() {
     for (const link of document.querySelectorAll('a[href*="modelgo.ai"]')) {
@@ -226,12 +320,22 @@
 
   function refresh() {
     pending = false;
+    reportWorkspaceRoute();
+    if (appOrigin) renameProduct();
+    if (compactQuestion && document.documentElement.lang.startsWith('zh')) {
+      for (const button of document.querySelectorAll('[aria-labelledby="notebook-picker-title"] button')) {
+        const label = button.firstChild;
+        if (label?.nodeType !== Node.TEXT_NODE) continue;
+        const translated = label.data.replace(/^Use Selected Records \((\d+)\)$/, '使用所选记录（$1）');
+        if (translated !== label.data) label.data = translated;
+      }
+    }
     if (appOrigin) {
       if (redirectRemovedPage(new URL(location.href))) return;
-      for (const link of document.querySelectorAll('a[href*="/settings"], a[href*="/agents"], a[href*="/partners"], a[href*="/notebooks"], a[href*="/co-writer"]')) {
+      for (const link of document.querySelectorAll('a[href*="/settings"], a[href*="/agents"], a[href*="/partners"], a[href*="/co-writer"], a[href*="/learning"], a[href*="/space"]')) {
         const url = new URL(link.href);
         const section = settingsSection(url);
-        link.toggleAttribute('data-sfd-settings-hidden', isRemovedSettings(section) || section === 'progress' || isRemovedWorkspacePage(url));
+        link.toggleAttribute('data-sfd-settings-hidden', isRemovedSettings(section) || Boolean(removedWorkspaceDestination(url)));
       }
       for (const heading of document.querySelectorAll('nav p:first-child')) {
         const entries = heading.nextElementSibling?.querySelectorAll('[data-tour^="tour-nav-"]');
@@ -242,17 +346,8 @@
     }
     renameWorkspace();
     dismissSponsorAnnouncement();
-    for (const logo of document.querySelectorAll(logoSelector)) {
-      if (/DeepTutor/i.test(logo.alt)) logo.alt = '蛋淑芬';
-    }
-    if (document.title.includes('DeepTutor')) document.title = document.title.replace(/(?:Open )?DeepTutor/g, '蛋淑芬');
     for (const link of document.querySelectorAll('.dt-product-sidebar a[href="/chat"]')) {
       if (/^(新对话|新對話|New conversation)$/.test(link.textContent.trim())) link.dataset.sfdNewChat = '';
-    }
-    if (/^\/settings(?:\/general)?\/?$/.test(location.pathname)) {
-      for (const description of document.querySelectorAll('main header p')) {
-        if (description.textContent.includes('DeepTutor')) description.textContent = description.textContent.replaceAll('DeepTutor', '蛋淑芬');
-      }
     }
     if (location.pathname === '/chat') {
       const mark = document.querySelector('main img[src*="/brand/black-logo"]');
@@ -275,7 +370,9 @@
           button.dataset.sfdShortcut = '';
         }
       }
-      addContext(composer);
+    }
+    if (/^\/chat(?:\/[\w-]+)?\/?$/.test(location.pathname)) {
+      addContext(document.querySelector('main .dt-composer-surface'));
     }
   }
 
@@ -285,14 +382,52 @@
     requestAnimationFrame(refresh);
   }
 
+  function openAttachmentPreview(frame) {
+    const url = new URL(frame.src, location.origin);
+    if (url.protocol !== location.protocol || url.hostname !== location.hostname ||
+        !/^\/files\/attachments\/[\w-]+\/[\w-]+\/[^/]+\.pdf$/i.test(url.pathname)) return;
+    const preview = new URL('/__shufendan/attachment-preview.html', location.origin);
+    preview.searchParams.set('file', url.pathname + url.search);
+    frame.src = preview.href;
+  }
+
   window.addEventListener('message', event => {
     if (!appOrigin || event.origin !== appOrigin || event.source !== parent ||
-        event.data?.type !== 'shufendan:course-context' || !event.data.context?.title) return;
-    context = event.data.context;
+        event.data?.type !== 'shufendan:course-context') return;
+    context = event.data.context?.title ? event.data.context : null;
+    toolbar?.remove();
+    toolbar = undefined;
     schedule();
   });
+  window.navigation?.addEventListener('currententrychange', reportWorkspaceRoute);
+  window.addEventListener('popstate', reportWorkspaceRoute);
   document.addEventListener('DOMContentLoaded', () => {
-    new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true, characterData: true });
+    brandingQueue.add(document.body);
+    new MutationObserver(records => {
+      for (const record of records) {
+        if (record.type === 'attributes') renameCopy(record.target);
+        else if (record.type === 'characterData') brandingQueue.add(record.target);
+        else for (const node of record.addedNodes) brandingQueue.add(node);
+      }
+      schedule();
+    }).observe(document.body, { childList: true, subtree: true, characterData: true, attributeFilter: brandAttributes });
+    new MutationObserver(schedule).observe(document.head, { childList: true, subtree: true, characterData: true });
+    reportWorkspaceRoute();
+    if (appOrigin) {
+      const previewObserver = new MutationObserver(records => {
+        for (const record of records) {
+          if (record.target instanceof HTMLIFrameElement && record.type === 'attributes') {
+            openAttachmentPreview(record.target);
+          }
+          for (const node of record.addedNodes) {
+            if (node instanceof HTMLIFrameElement && node.hasAttribute('src')) openAttachmentPreview(node);
+            if (node instanceof Element) node.querySelectorAll('iframe[src]').forEach(openAttachmentPreview);
+          }
+        }
+      });
+      previewObserver.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src'] });
+      document.querySelectorAll('iframe[src]').forEach(openAttachmentPreview);
+    }
     schedule();
     if (appOrigin && parent !== window) parent.postMessage({ type: 'shufendan:surface-ready' }, appOrigin);
   }, { once: true });

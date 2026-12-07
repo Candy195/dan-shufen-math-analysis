@@ -121,49 +121,20 @@
   inset: 0 auto auto 0;
   transform: scale(var(--pdf-fit, 1));
   transform-origin: top left;
-  --scale-round-x: 1px;
-  --scale-round-y: 1px;
 }
 .tutor-original .tutor-pdf-surface > canvas { width: 100%; height: 100%; max-width: none; }
-
-/* Position and scale variables follow PDF.js's Apache-licensed text layer layout. */
-.tutor-pdf-text {
-  position: absolute;
-  inset: 0 auto auto 0;
-  overflow: clip;
-  color: transparent;
-  text-align: start;
-  white-space: normal;
-  line-height: 1;
-  letter-spacing: normal;
-  word-spacing: normal;
-  text-size-adjust: none;
-  -webkit-text-size-adjust: none;
-  forced-color-adjust: none;
-  transform-origin: top left;
-  --min-font-size: 1;
-}
-.tutor-pdf-text[data-main-rotation="90"] { transform: rotate(90deg) translateY(-100%); }
-.tutor-pdf-text[data-main-rotation="180"] { transform: rotate(180deg) translate(-100%, -100%); }
-.tutor-pdf-text[data-main-rotation="270"] { transform: rotate(270deg) translateX(-100%); }
-.tutor-pdf-text :is(span, br) {
-  position: absolute;
-  white-space: pre;
-  color: transparent;
-  cursor: text;
-  user-select: text;
-  transform-origin: top left;
-}
-.tutor-pdf-text .markedContent { display: contents; }
-.tutor-pdf-text span:not(.markedContent) {
-  font-size: calc(var(--total-scale-factor) * var(--min-font-size) * var(--font-height, 0px));
-  transform: rotate(var(--rotate, 0deg)) scaleX(var(--scale-x, 1)) scale(calc(1 / var(--min-font-size)));
-}
-.tutor-pdf-text ::selection { background: #855bd954; color: transparent; }
-.tutor-pdf-text br::selection { background: transparent; }
+.compact-doc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.compact-lecture-overlay { position: absolute; inset: 0; cursor: crosshair; }
+.compact-lecture-overlay button { position: absolute; padding: 0; border: 0; border-radius: 3px; background: transparent; }
+.compact-lecture-overlay button:is(:hover, :focus-visible) { outline: 1px solid #855bd9; outline-offset: 1px; background: #855bd918; }
+.compact-lecture-overlay button[aria-pressed="true"] { background: #855bd943; box-shadow: inset 0 0 0 1px #855bd9; }
+.compact-lecture-outline { position: absolute; border: 1px dashed #7041ca; background: #855bd918; pointer-events: none; }
+.compact-paper [data-lecture-latex] { font-size: 1.06em; }
+.compact-paper [data-lecture-display], .compact-quote-text [data-lecture-display] { display: block; overflow-x: auto; overflow-y: hidden; padding-block: .24em; }
+.compact-quote-text [data-lecture-display] { font-size: .95em; }
 .compact-reading-aside { padding: 13px; }
 .compact-quote { margin: 0 0 8px; padding: 10px; border-inline-start: 3px solid #ac91e5; border-radius: 7px; background: #f6f2fb; font-size: .9rem; }
-.compact-quote p { margin: 3px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+.compact-quote-text { margin-top: 3px; max-height: 14rem; overflow: auto; color: var(--muted); white-space: pre-wrap; overflow-wrap: anywhere; }
 .compact-quote-actions { display: flex; gap: 6px; margin-bottom: 12px; }
 .compact-quote-button { flex: 1; }
 .compact-reader-chat .compact-chat-head .tutor-title { font-size: 1.05rem; }
@@ -175,16 +146,24 @@
   .dan-shufen-workspace { height: calc(100dvh - var(--header-height) - 94px); }
   .compact-native-question { height: calc(100dvh - var(--header-height) - 169px); }
 }
+@media (min-width: 701px) and (max-width: 840px) {
+  .compact-tabs a { padding-inline: 8px; }
+  .compact-tools span { display: none; }
+}
 @media (max-width: 700px) {
   .tutor-surface-main { padding-inline: 9px; }
   .dan-shufen-workspace { min-height: 410px; height: calc(100dvh - var(--header-height) - 92px); }
   .tutor-surface-frame { border-radius: 15px; }
   .compact-head { grid-template-columns: 1fr auto; padding-inline: 9px; }
   .compact-head .compact-tabs { grid-column: 1 / -1; grid-row: 2; justify-content: center; }
+  .compact-tabs a { justify-content: center; flex: 1; padding-inline: 5px; gap: 5px; font-size: .88rem; }
   .compact-native-question { height: calc(100dvh - var(--header-height) - 200px); }
   .compact-tools span { display: none; }
   .compact-reading { padding: 17px 11px; }
   .compact-reading-grid { grid-template-columns: 1fr; }
   .compact-paper { min-height: 200px; }
   .compact-chat .tutor-compose-actions { gap: 5px; padding-inline: 6px; }
+}
+@media (max-width: 360px) {
+  .compact-tabs a svg { display: none; }
 }

@@ -1,0 +1,35 @@
+:root {
+  font-family: system-ui, "Microsoft YaHei", sans-serif;
+  color: #2c2240;
+  background: #f4f1f9;
+}
+
+body { margin: 0; }
+
+nav {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  padding: 8px;
+  background: #fbfaff;
+  border-bottom: 1px solid #e7e0f2;
+}
+
+button {
+  padding: 5px 10px;
+  border: 1px solid #dcd4ee;
+  border-radius: 8px;
+  background: #f1ebfa;
+  color: #4d2a83;
+  font: inherit;
+  cursor: pointer;
+}
+
+button:disabled { opacity: .5; cursor: default; }
+output { text-align: center; }
+main { padding: 8px; }
+canvas { display: block; margin: 0 auto; background: white; }
+canvas[hidden] { display: none; }

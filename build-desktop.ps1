@@ -61,7 +61,7 @@ $loader = Join-Path $sdk 'runtimes/win-x64/native/WebView2Loader.dll'
 $stub = Join-Path $working 'setup-stub.exe'
 $windowsApp = Join-Path $desktop 'DanShuFen.exe'
 $desktopManifest = Join-Path $PSScriptRoot 'packaging/desktop-window.manifest'
-& $csc /nologo /target:winexe /platform:x64 /codepage:65001 "/win32icon:$icon" "/win32manifest:$desktopManifest" "/out:$windowsApp" "/r:$core" "/r:$winforms" (Join-Path $PSScriptRoot 'packaging/desktop-window.cs')
+& $csc /nologo /target:winexe /platform:x64 /codepage:65001 "/win32icon:$icon" "/win32manifest:$desktopManifest" "/out:$windowsApp" "/r:$core" "/r:$winforms" /r:System.Net.Http.dll /r:System.Web.Extensions.dll (Join-Path $PSScriptRoot 'packaging/desktop-window.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Desktop launcher compilation failed.' }
 & $csc /nologo /target:winexe /platform:x64 /codepage:65001 "/win32icon:$icon" "/out:$stub" /r:System.IO.Compression.dll (Join-Path $PSScriptRoot 'packaging/desktop-installer.cs')
 if ($LASTEXITCODE -ne 0) { throw 'Windows installer compilation failed.' }

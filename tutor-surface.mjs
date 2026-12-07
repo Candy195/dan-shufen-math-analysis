@@ -15,12 +15,28 @@ const ollamaDirectory = fileURLToPath(new URL('./.local-runtime/ollama/', import
 const ollamaOrigin = 'http://127.0.0.1:11434';
 const runtimeId = '1.7.5-a3bbcc70b-x64';
 const release = join(bundle, 'runtimes', runtimeId);
+// The bundled workspace uses this shared trace component for every mode.
+const traceChunk = '/_next/static/chunks/8794-970c20bbde0cfc18.js';
 const skinPrefix = '/__shufendan/';
+const removedLearningPage = /^(?:\/learning\/?$|\/learning\/(?:new|books|mastery|practice|reading)(?:\/|$)|\/space\/questions(?:\/|$))/;
+const removedResourcePage = /^(?:\/space\/?$|\/space\/journal(?:\/|$))/;
 const skinAssets = {
   'theme.css': ['dist/dan-shufen-theme.css', 'text/css; charset=utf-8'],
   'surface.js': ['dist/dan-shufen-surface.js', 'text/javascript; charset=utf-8'],
   'mascot.svg': ['dist/dan-shufen-mascot.svg', 'image/svg+xml'],
+  'attachment-preview.html': ['dist/pdf-attachment-preview.html', 'text/html; charset=utf-8'],
+  'attachment-preview.mjs': ['dist/pdf-attachment-preview.mjs', 'text/javascript; charset=utf-8'],
+  'attachment-preview.css': ['dist/pdf-attachment-preview.css', 'text/css; charset=utf-8'],
 };
+const previewPdfAsset = /^vendor\/pdfjs\/(?:build\/pdf(?:\.worker)?\.min\.mjs|cmaps\/[\w-]+\.bcmap|standard_fonts\/[\w-]+\.(?:pfb|ttf))$/;
+
+async function loadBrandedTrace() {
+  const script = await readFile(join(release, 'web', '.next', traceChunk.slice('/_next/'.length)), 'utf8');
+  return script
+    .replace('f?.trim()||"DeepTutor"', '"蛋淑芬"')
+    .replace('className:"dt-answerer-name",children:x.name', 'className:"dt-answerer-name",children:"蛋淑芬"')
+    .replace('orbSpeed:u[k]??1,label:A,duration:C', 'orbSpeed:u[k]??1,label:A.startsWith("蛋淑芬")?A:"蛋淑芬 "+A.replace(/^(?:Open[ \\t-]+)?Deep[ \\t-]*Tutor\\s*/i,""),duration:C');
+}
 
 function reply(res, status, body, type = 'text/plain; charset=utf-8') {
   res.writeHead(status, { 'Content-Type': type, 'Cache-Control': 'no-store' });
@@ -112,7 +128,7 @@ async function documentSkin(appOrigin) {
   const icon = `data:image/svg+xml;base64,${Buffer.from(mascot).toString('base64')}`;
   const style = theme.replaceAll(`${skinPrefix}mascot.svg`, icon);
   if (/<\/script[\s/>]/i.test(script) || /<\/style[\s/>]/i.test(style)) throw new Error('蛋淑芬界面资源无效。');
-  return `<meta name="shufendan-parent" content="${appOrigin}"><link rel="icon" href="${icon}"><style data-sfd-theme>${style}</style><script>${script}</script>`;
+  return `<meta name="shufendan-parent" content="${appOrigin}"><meta name="shufendan-removed-learning" content="${removedLearningPage.source}"><meta name="shufendan-removed-resources" content="${removedResourcePage.source}"><link rel="icon" href="${icon}"><style data-sfd-theme>${style}</style><script>${script}</script>`;
 }
 
 const decompressors = { br: brotliDecompress, gzip: gunzip, deflate: inflate };
@@ -147,7 +163,7 @@ function relay(req, res, upstream, browserOrigin, appOrigin, skin) {
         const markup = error ? '' : decoded.toString('utf8');
         const head = /<head\b[^>]*>/i;
         if (!head.test(markup)) return reply(res, 502, '蛋淑芬的界面暂时无法加载，请重试。');
-        const customized = markup.replace(head, tag => tag + skin);
+        const customized = markup.replaceAll(traceChunk, traceChunk + '?sfd=2').replace(head, tag => tag + skin);
         delete headers['content-encoding'];
         delete headers['transfer-encoding'];
         delete headers.etag;
@@ -180,6 +196,7 @@ export function createTutorSurface(appOrigin, { dataRoot = process.env.SHUFENDAN
   let runtime;
   let startup;
   let skin;
+  let brandedTrace;
   let ollama;
   let settingsUpdate = Promise.resolve();
   let shuttingDown = false;
@@ -199,6 +216,11 @@ export function createTutorSurface(appOrigin, { dataRoot = process.env.SHUFENDAN
       return;
     }
     const route = new URL(req.url, browserOrigin).pathname;
+    const destination = removedResourcePage.test(route) ? '/space/chat-history' : removedLearningPage.test(route) ? '/chat' : '';
+    if (destination && ['GET', 'HEAD'].includes(req.method)) {
+      res.writeHead(302, { Location: destination, 'Cache-Control': 'no-store' }).end();
+      return;
+    }
     if (route === `${skinPrefix}model-defaults`) {
       if (req.method !== 'POST' || req.headers.origin !== browserOrigin.origin) return reply(res, 403, '请从蛋淑芬更新模型。');
       if (runtime?.state.phase !== 'ready') return reply(res, 503, '蛋淑芬正在启动。');
@@ -209,14 +231,25 @@ export function createTutorSurface(appOrigin, { dataRoot = process.env.SHUFENDAN
     }
     if (route.startsWith(skinPrefix)) {
       const name = route.slice(skinPrefix.length);
-      if (!Object.hasOwn(skinAssets, name) || !['GET', 'HEAD'].includes(req.method)) return reply(res, 404, '页面不存在。');
-      const [filename, type] = skinAssets[name];
+      const asset = Object.hasOwn(skinAssets, name) ? skinAssets[name] : previewPdfAsset.test(name) && [
+        'dist/' + name, name.endsWith('.mjs') ? 'text/javascript; charset=utf-8' : 'application/octet-stream',
+      ];
+      if (!asset || !['GET', 'HEAD'].includes(req.method)) return reply(res, 404, '页面不存在。');
+      const [filename, type] = asset;
       const data = await readFile(new URL(filename, import.meta.url));
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      if (name === 'attachment-preview.html') {
+        res.setHeader('Content-Security-Policy', `default-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'self' ${appOrigin}`);
+      }
       reply(res, 200, req.method === 'HEAD' ? undefined : data, type);
       return;
     }
     if (runtime?.state.phase !== 'ready') return reply(res, 503, '蛋淑芬正在启动。');
+    if (route === traceChunk && ['GET', 'HEAD'].includes(req.method)) {
+      brandedTrace ??= loadBrandedTrace();
+      const content = await brandedTrace.catch(() => null);
+      if (content) return reply(res, 200, req.method === 'HEAD' ? undefined : content, 'text/javascript; charset=utf-8');
+    }
     relay(req, res, new URL(runtime.state.url), browserOrigin, appOrigin, skin);
   }
 
@@ -287,10 +320,10 @@ export function createTutorSurface(appOrigin, { dataRoot = process.env.SHUFENDAN
       // Load NumPy before the backend starts serving requests. Its first load
       // through MarkItDown's format discovery can stall the Windows server.
       const spawnRuntime = runtime.group.spawn.bind(runtime.group);
-      const bootstrap = 'import numpy, runpy; runpy.run_module("deeptutor_cli.main", run_name="__main__", alter_sys=True)';
+      const bootstrap = fileURLToPath(new URL('./packaging/deeptutor-bootstrap.py', import.meta.url));
       runtime.group.spawn = (command, args, options) => {
         const servesCore = args[0] === '-m' && args[1] === 'deeptutor_cli.main' && args[2] === 'serve';
-        return spawnRuntime(command, servesCore ? ['-c', bootstrap, ...args.slice(2)] : args, options);
+        return spawnRuntime(command, servesCore ? [bootstrap, ...args.slice(2)] : args, options);
       };
     }
     const existingOrigins = process.env.CORS_ORIGINS;

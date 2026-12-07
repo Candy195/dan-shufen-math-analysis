@@ -46,6 +46,7 @@ if ($PrepareOnly) { return }
 # Explicit allowlist excludes the local workspace and its settings and history.
 $files = @(
     'dist', 'server.mjs', 'tutor-surface.mjs', 'tutor-learning-defaults.mjs', 'tutor-model-defaults.mjs',
+    'packaging/deeptutor-bootstrap.py', 'packaging/deeptutor_output_tokens.py', 'packaging/deeptutor_identity.py',
     '启动淑芬旦AI.cmd', 'AI答疑使用说明.md',
     '.local-runtime/node.exe', '.local-runtime/LICENSE',
     '.local-runtime/deeptutor/package/app/LICENSE', '.local-runtime/deeptutor/package/app/src', $runtime,

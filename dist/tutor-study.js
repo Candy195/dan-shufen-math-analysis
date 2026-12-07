@@ -9,10 +9,10 @@
   function db() {
     if (!database) {
       database = new Promise((resolve, reject) => {
-        const request = indexedDB.open('shufendan-study-v1', 2);
+        const request = indexedDB.open('shufendan-study-v1', 3);
         let blocked = false;
         request.onupgradeneeded = () => {
-          for (const name of ['papers', 'files', 'drills', 'notes', 'reading', 'collections', 'attempts', 'paths']) {
+          for (const name of ['papers', 'files', 'lecturePages', 'drills', 'notes', 'reading', 'collections', 'attempts', 'paths']) {
             if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name, { keyPath: 'id' });
           }
         };
@@ -102,11 +102,44 @@
     if (!paper) return null;
     const page = pageNumber(paper, candidate);
     const title = sourcePage(paper, page);
-    const text = paper.pages[page - 1]?.trim();
+    const parsed = await get('lecturePages', pdfKey(id, page));
+    const text = parsed?.blocks.map(block => block.text).join('\n\n') || paper.pages[page - 1]?.trim();
     if (!text) return null;
     return { title, text: `[p.${page}] ${title}\n\n${text.slice(0, pageTextLimit)}`,
       sources: [{ token: `p.${page}`, href: '#ai/reading/' + pdfKey(id, page), label: title }],
       links: [{ href: '#ai/library/' + pdfKey(id, page), label: '回到讲义第 ' + page + ' 页' }] };
+  }
+
+  async function readLecturePage(paper, page, signal) {
+    const id = pdfKey(paper.id, page);
+    const existing = await get('lecturePages', id);
+    if (existing) return existing.blocks;
+    if (location.protocol !== 'http:' || location.hostname !== '127.0.0.1') {
+      throw new Error('请在蛋淑芬 MinerU 桌面版中使用公式识别。');
+    }
+    const source = await get('files', paper.id);
+    if (!source) throw new Error('原 PDF 已删除，请重新导入。');
+    let response;
+    for (const delay of [0, 350, 900]) {
+      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+      response = await fetch(`/api/lecture/page/${page}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/pdf', 'X-Shufendan-Paper': paper.id }, body: source.file, signal
+      });
+      if (response.status !== 409) break;
+      await response.body?.cancel();
+    }
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !Array.isArray(result.blocks)) {
+      throw new Error(result.error || '暂时无法识别这一页的公式，请重试。');
+    }
+    signal.throwIfAborted();
+    await access(['papers', 'lecturePages'], 'readwrite', tx => {
+      const request = tx.objectStore('papers').getKey(paper.id);
+      request.onsuccess = () => {
+        if (request.result && !signal.aborted) tx.objectStore('lecturePages').put({ id, blocks: result.blocks });
+      };
+    }).catch(() => {});
+    return result.blocks;
   }
 
   function loadPdfLibrary() {
@@ -159,7 +192,7 @@
     } finally { await task.destroy(); }
   }
 
-  function makeSelectablePage(panel, canvas, viewport, signal) {
+  function makePageSurface(panel, canvas, viewport, signal) {
     const page = document.createElement('div');
     page.className = 'tutor-pdf-page';
     page.style.aspectRatio = `${viewport.width} / ${viewport.height}`;
@@ -167,10 +200,7 @@
     surface.className = 'tutor-pdf-surface';
     surface.style.width = `${viewport.width}px`;
     surface.style.height = `${viewport.height}px`;
-    surface.style.setProperty('--total-scale-factor', viewport.scale * (viewport.userUnit ?? 1));
-    const layer = document.createElement('div');
-    layer.className = 'tutor-pdf-text';
-    surface.append(canvas, layer);
+    surface.append(canvas);
     page.append(surface);
     panel.replaceChildren(page);
     const fit = width => surface.style.setProperty('--pdf-fit', width / viewport.width);
@@ -181,19 +211,16 @@
     });
     observer.observe(page);
     signal?.addEventListener('abort', () => observer.disconnect(), { once: true });
-    return layer;
+    return surface;
   }
 
-  async function showOriginal(paper, page, panel, control, { selectable = false, signal } = {}) {
+  async function showOriginal(paper, page, panel, control, { withSurface = false, signal } = {}) {
     if (signal?.aborted) return false;
     if (control) control.disabled = true;
     panel.hidden = false;
     panel.textContent = '正在读取原页…';
-    let task, rendering, textLayer;
-    const cancel = () => {
-      rendering?.cancel();
-      textLayer?.cancel();
-    };
+    let task, rendering;
+    const cancel = () => rendering?.cancel();
     signal?.addEventListener('abort', cancel, { once: true });
     try {
       const record = await get('files', paper.id);
@@ -214,27 +241,9 @@
       await rendering.promise;
       rendering = null;
       if (signal?.aborted) return false;
-      if (!selectable) {
-        panel.replaceChildren(canvas);
-        return false;
-      }
-
-      const layer = makeSelectablePage(panel, canvas, viewport, signal);
-      try {
-        const pdfjs = await loadPdfLibrary();
-        if (signal?.aborted) return false;
-        textLayer = new pdfjs.TextLayer({
-          textContentSource: original.streamTextContent({ includeMarkedContent: true }),
-          container: layer, viewport,
-        });
-        await textLayer.render();
-        const hasText = Boolean(layer.textContent.trim());
-        if (hasText) canvas.setAttribute('aria-hidden', 'true');
-        return hasText;
-      } catch {
-        layer.remove();
-        return false;
-      }
+      if (withSurface) return makePageSurface(panel, canvas, viewport, signal);
+      panel.replaceChildren(canvas);
+      return true;
     } catch {
       if (!signal?.aborted) panel.textContent = '这一页的图像无法显示。可以查看原 PDF 或阅读本页提取的文字。';
       return false;
@@ -318,9 +327,10 @@
       detail.querySelector('[data-remove-paper]').addEventListener('click', async () => {
         if (!confirm('移除这份讲义及本地 PDF 副本？')) return;
         try {
-          await access(['papers', 'files'], 'readwrite', tx => {
+          await access(['papers', 'files', 'lecturePages'], 'readwrite', tx => {
             tx.objectStore('papers').delete(paper.id);
             tx.objectStore('files').delete(paper.id);
+            tx.objectStore('lecturePages').delete(IDBKeyRange.bound(`${paper.id}~`, `${paper.id}~\uffff`));
           });
           if (root.isConnected) location.hash = 'ai/library';
         } catch (error) { status.textContent = error.message; }
@@ -412,7 +422,6 @@
         text.textContent = label + '　' + value;
         response.append(text);
       }
-      if (latest.wasWrong) response.append(link('查看 AI 错题复习', '#ai/review'));
     }
 
     if (latest) input.value = latest.answer;
@@ -432,10 +441,9 @@
           context: `题面\n${question.prompt}\n\n参考解答\n${question.solution}`,
           messages: [{ role: 'user', content: answer }] }, controller.signal, chunk => { raw += chunk; });
         const result = gradeFrom(raw);
-        latest = await update('attempts', id, stored => ({ id, question, href, lessonId, answer, ...result,
-          wasWrong: Boolean(stored?.wasWrong || result.verdict !== 'correct'), updated: Date.now() }));
+        latest = await update('attempts', id, stored => ({ ...stored, id, question, href, lessonId, answer, ...result, updated: Date.now() }));
         paintGrade();
-        feedback.textContent = result.verdict === 'correct' ? '批改已保存。' : '已加入 AI 错题与记忆卡。';
+        feedback.textContent = '批改已保存。';
       } catch (error) {
         feedback.textContent = controller.signal.aborted ? '已停止批改。' : error.status === 428 ? '请先到「对话」完成模型连接。' : error.message;
       } finally {
@@ -473,7 +481,7 @@
   }
 
   async function mountDrills(root, key = '', resolveContext, requestReply) {
-    root.innerHTML = `<section class="card tutor-study-card"><div class="tutor-practice-heading"><h2>生成数学分析练习</h2><a class="btn btn-quiet" href="#ai/review">AI 错题复习</a></div>
+    root.innerHTML = `<section class="card tutor-study-card"><div class="tutor-practice-heading"><h2>生成数学分析练习</h2></div>
       <form class="tutor-drill-form"><label>知识点或题型<input name="topic" maxlength="180" required placeholder="例如 单调有界定理与递推数列"></label>
       <label>难度<select name="level"><option>中等</option><option>较难</option></select></label>
       <div class="actions"><button type="submit" class="btn">生成 3 道题</button><button type="button" class="btn btn-subtle" data-stop-drills hidden>停止生成</button></div></form>
@@ -527,39 +535,6 @@
         stop.hidden = true;
       }
     });
-  }
-
-  async function mountReview(root, selectedId, requestReply) {
-    const wrong = (await all('attempts')).filter(item => item.wasWrong).sort((a, b) => b.updated - a.updated);
-    if (!root.isConnected) return;
-    root.innerHTML = `<section class="card tutor-study-card"><h2>AI 错题复习</h2><div class="actions"><a class="btn btn-subtle" href="#flashcards/ai">复习错题记忆卡</a><a class="btn btn-quiet" href="#mistakes">课程错题</a></div>
-      <p class="tutor-status" role="status"></p><div class="tutor-ai-mistakes"></div></section>`;
-    const list = root.querySelector('.tutor-ai-mistakes');
-    const status = root.querySelector('.tutor-status');
-    const selected = wrong.find(item => encodeURIComponent(item.id) === selectedId);
-    if (selected) {
-      list.append(link('返回 AI 错题', '#ai/review'));
-      if (selected.href?.startsWith('#')) list.append(link('回看出题资料', selected.href));
-      list.append(exerciseCard(selected.question, { id: selected.id, title: selected.question.title, href: selected.href, lessonId: selected.lessonId }, selected, requestReply, status));
-      return;
-    }
-    if (!wrong.length) list.textContent = '做完一道 AI 练习并提交推导后，需订正的题目会出现这里。';
-    for (const item of wrong) {
-      const row = document.createElement('div');
-      row.className = 'tutor-review-row';
-      const description = document.createElement('span');
-      description.className = 'meta';
-      description.textContent = item.verdict === 'correct' ? '已订正' : '待复习';
-      row.append(link(item.question.title, '#ai/review/' + encodeURIComponent(item.id)), description);
-      list.append(row);
-    }
-  }
-
-  async function reviewCards() {
-    return (await all('attempts')).filter(item => item.wasWrong).map(item => ({
-      id: 'ai:' + item.id, type: 'AI 错题', question: item.question.prompt, answer: item.question.solution,
-      href: '#ai/review/' + encodeURIComponent(item.id), sourceHref: item.href, ai: true
-    }));
   }
 
   async function mountNotes(root) {
@@ -624,7 +599,7 @@
   }
 
   window.shufendanStudy = {
-    mountLibrary, mountDrills, mountNotes, mountReview, reviewCards, context, saveNote, parseModelJSON,
-    get, all, put, remove, update, pdfKey, pageNumber, sourcePage, showOriginal, importPaper
+    mountLibrary, mountDrills, mountNotes, context, saveNote, parseModelJSON,
+    get, all, put, remove, update, pdfKey, pageNumber, sourcePage, showOriginal, importPaper, readLecturePage
   };
 })();

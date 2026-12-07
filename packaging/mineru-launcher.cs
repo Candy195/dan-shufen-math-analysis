@@ -20,12 +20,16 @@ internal static class MinerULauncher
             {
                 UseShellExecute = false,
                 CreateNoWindow = true,
+                RedirectStandardInput = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 StandardOutputEncoding = Encoding.UTF8,
                 StandardErrorEncoding = Encoding.UTF8,
             }))
             {
+                // The backend uses its inherited input pipe to watch for desktop shutdown.
+                // MinerU is non-interactive and must start with a separate, closed input.
+                process.StandardInput.Close();
                 Console.OutputEncoding = new UTF8Encoding(false);
                 process.OutputDataReceived += (_, e) => { if (e.Data != null) Console.WriteLine(e.Data); };
                 process.ErrorDataReceived += (_, e) => { if (e.Data != null) Console.Error.WriteLine(e.Data); };

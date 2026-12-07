@@ -119,13 +119,14 @@ static class Installer
             {
                 var path = Path.GetFullPath(Path.Combine(prefix, entry.FullName));
                 if (!path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("安装包文件路径无效。");
-                if (entry.Name.Length == 0) Directory.CreateDirectory(path);
+                if (entry.Name.Length == 0) Directory.CreateDirectory(ExtendedPath(path));
                 else
                 {
-                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    Directory.CreateDirectory(ExtendedPath(Path.GetDirectoryName(path)));
+                    var destination = ExtendedPath(path);
                     using (var source = entry.Open())
-                    using (var target = File.Create(path)) source.CopyTo(target);
-                    if (new FileInfo(path).Length != entry.Length) throw new InvalidDataException("文件解包失败。");
+                    using (var target = File.Create(destination)) source.CopyTo(target);
+                    if (new FileInfo(destination).Length != entry.Length) throw new InvalidDataException("文件解包失败。");
                 }
                 index++;
                 if (progress != null && index % 50 == 0) progress.Report(index * maximum / count);
@@ -174,9 +175,16 @@ static class Installer
 
     static void DeleteTemporary(string path)
     {
+        path = ExtendedPath(path);
         try { if (Directory.Exists(path)) Directory.Delete(path, true); }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+    }
+
+    static string ExtendedPath(string fullPath)
+    {
+        // The installer accepts absolute local paths, even when Windows long paths are disabled.
+        return @"\\?\" + fullPath;
     }
 }
 

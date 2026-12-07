@@ -126,11 +126,15 @@ img:is([src*="/brand/black-logo"], [src*="/brand/color-logo"], [src*="%2Fbrand%2
 .dt-product-sidebar a:is([href="/calendar"], [href^="/calendar?"], [href="/kanban"], [href^="/kanban?"]) { display: none; }
 [data-sfd-question] main { background: var(--card); }
 [data-sfd-question] .dt-page-bar { border-color: transparent; background: var(--card); }
+:is([data-sfd-chat-page], [data-sfd-history-page], [data-sfd-calendar-page], [data-sfd-kanban-page], [data-sfd-material-page]) .dt-page-bar > :has(> .dt-crumb.is-feature),
+[data-sfd-chat-page] .dt-page-bar-instance .dt-crumb-sep,
+[data-sfd-calendar-page] .dt-cal-rail-foot:has(> .dt-cal-rail-hint > svg.lucide-bell-off) { display: none; }
+.dt-page-bar .sfd-material-title { cursor: default; }
 [data-sfd-question] .dt-page-bar button[aria-haspopup="dialog"]:has(> svg.lucide-sliders-horizontal) { display: none; }
 [data-sfd-question] [data-sfd-greeting] { color: var(--foreground); }
 .dt-page-bar button:has(svg.lucide-notebook-pen),
-a:is([href="/notebooks"], [href^="/notebooks/"], [href^="/notebooks?"],
-     [href="/co-writer"], [href^="/co-writer/"], [href^="/co-writer?"]),
+.dt-product-sidebar a:is([href="/notebooks"], [href^="/notebooks/"], [href^="/notebooks?"]),
+a:is([href="/co-writer"], [href^="/co-writer/"], [href^="/co-writer?"]),
 [data-sfd-settings-hidden],
 :is([data-tour="tour-nav-appearance"], [data-tour="tour-nav-task-models"],
     [data-tour="tour-nav-embedding"], [data-tour="tour-nav-search"],
@@ -143,5 +147,5 @@ a:is([href="/notebooks"], [href^="/notebooks/"], [href^="/notebooks?"],
 
 /* The resource picker renders material shortcuts in its two-column grid. */
 [data-sfd-question] [role="dialog"] .overscroll-contain section .grid.grid-cols-2 > button:has(> svg:is(
-  .lucide-bot, .lucide-book-open, .lucide-book-marked, .lucide-notebook-pen, .lucide-clipboard-list
+  .lucide-bot, .lucide-book-open, .lucide-book-marked, .lucide-clipboard-list
 )) { display: none; }

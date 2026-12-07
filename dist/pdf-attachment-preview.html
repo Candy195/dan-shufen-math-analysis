@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>试卷预览</title>
+  <link rel="stylesheet" href="./attachment-preview.css">
+</head>
+<body>
+  <nav aria-label="PDF 翻页">
+    <button id="previous" type="button" disabled>上一页</button>
+    <output id="status" role="status">正在打开 PDF…</output>
+    <button id="next" type="button" disabled>下一页</button>
+  </nav>
+  <main id="viewport">
+    <canvas id="page" aria-label="PDF 页面" hidden></canvas>
+  </main>
+  <script type="module" src="./attachment-preview.mjs"></script>
+</body>
+</html>

@@ -62,6 +62,9 @@
 .tutor-message-body { padding: 12px 15px; border-radius: 12px; background: #f7f5fa; overflow-wrap: anywhere; line-height: 1.72; }
 .tutor-user .tutor-message-body { background: #efe6ff; }
 .tutor-reply-heading, .tutor-reply-line { display: block; white-space: pre-wrap; }
+.tutor-equation { overflow-wrap: normal; }
+.tutor-equation-block { display: block; max-width: 100%; overflow-x: auto; overflow-y: hidden; padding-block: .45em; }
+.tutor-reply-code { display: block; overflow-x: auto; white-space: pre; font-family: ui-monospace, monospace; }
 .tutor-compose { display: grid; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
 .tutor-input-label { font-weight: 650; }
 .tutor-compose textarea { resize: vertical; min-height: 82px; max-height: 280px; }
@@ -145,7 +148,6 @@ article[id^="example-"] { scroll-margin-top: var(--workspace-sticky); }
 .tutor-practice-heading, .tutor-review-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 7px 14px; }
 .tutor-practice-heading h2 { margin: 0; }
 .tutor-review-row { margin-top: 12px; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; }
-.tutor-ai-mistakes a, .tutor-grade-result a { color: #49239f; text-decoration: underline; text-underline-offset: 3px; }
 .tutor-grade label { display: grid; gap: 5px; }
 .tutor-grade .actions { margin: 6px 0; }
 .tutor-grade-status:empty { display: none; }

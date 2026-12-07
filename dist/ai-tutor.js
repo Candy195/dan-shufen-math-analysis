@@ -7,6 +7,10 @@
   let config = null;
   let pending;
   let view;
+  let replyMath;
+  let mathModule;
+  const mathCache = new Map();
+  const codeOrMath = /```[^\n]*\n[\s\S]*?(?:```|$)|`[^`\n]+`|(?<!\\)\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([^\n]+?\\\)|(?<![\\$])\$(?!\$)(?:\\.|[^$\n])+?\$/g;
 
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
@@ -64,10 +68,57 @@
     } finally { await reader.cancel().catch(() => {}); }
   }
 
-  function renderText(node, text, sources = [], companion) {
-    // Display tutor content as text. A few Markdown conventions improve scanning without inserting HTML.
+  function renderMath(node, raw) {
+    const block = raw.startsWith('$$') || raw.startsWith('\\[');
+    const delimiter = raw.startsWith('$$') || raw.startsWith('\\') ? 2 : 1;
+    const math = node.ownerDocument.createElement('span');
+    math.className = block ? 'tutor-equation tutor-equation-block' : 'tutor-equation';
+    if (replyMath) {
+      try {
+        let markup = mathCache.get(raw);
+        if (!markup) {
+          markup = replyMath.renderToString(raw.slice(delimiter, -delimiter).trim(), {
+            displayMode: block, output: 'mathml', trust: false, throwOnError: true, maxExpand: 400, maxSize: 18
+          });
+          if (mathCache.size >= 180) mathCache.delete(mathCache.keys().next().value);
+          mathCache.set(raw, markup);
+        }
+        math.innerHTML = markup;
+      } catch {
+        math.title = '此公式需要核对';
+      }
+    }
+    if (!math.hasChildNodes()) math.textContent = raw;
+    node.append(math);
+  }
+
+  function renderText(node, text, sources = [], companion, assistant = false) {
+    const tokens = [];
+    // Protect math and code before processing other Markdown or interface markers.
+    let contentText = text.replaceAll('\0', '').replace(codeOrMath, raw => '\0' + (tokens.push(raw) - 1) + '\0');
+    if (assistant) {
+      contentText = contentText
+        .replace(/^[\t ]*\[\[answer:[\w-]+\]\][\t ]*(?:\r?\n|$)/gim, '')
+        .replace(/\[\[answer:[\w-]+\]\]/gi, '')
+        .replace(/((?:我是|我叫|我的名字是|\bI(?: am|['’]m)|\bMy name is)\s*[「『“"*]*\s*)(?:Open[ \t-]+)?Deep[ \t-]*Tutor(?![\w/\\-]|\.[a-z0-9])/gi, '$1蛋淑芬');
+    }
+
+    function appendTokens(parent, value) {
+      for (const part of value.split(/(\0\d+\0)/)) {
+        if (!part.startsWith('\0')) { parent.append(part); continue; }
+        const raw = tokens[Number(part.slice(1, -1))];
+        if (raw.startsWith('`')) {
+          const fenced = raw.startsWith('```');
+          const rendered = document.createElement(fenced ? 'span' : 'code');
+          if (fenced) rendered.className = 'tutor-reply-code';
+          rendered.textContent = fenced ? raw.slice(raw.indexOf('\n') + 1).replace(/```$/, '') : raw.slice(1, -1);
+          parent.append(rendered);
+        } else renderMath(parent, raw);
+      }
+    }
+
     const fragments = document.createDocumentFragment();
-    for (const line of text.split('\n')) {
+    for (const line of contentText.split('\n')) {
       const heading = /^(#{1,4})\s+(.+)$/.exec(line);
       const row = document.createElement(heading ? 'strong' : 'span');
       row.className = heading ? 'tutor-reply-heading' : 'tutor-reply-line';
@@ -84,9 +135,9 @@
           row.append(anchor);
         } else if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
           const strong = document.createElement('strong');
-          strong.textContent = part.slice(2, -2);
+          appendTokens(strong, part.slice(2, -2));
           row.append(strong);
-        } else row.append(part);
+        } else appendTokens(row, part);
       }
       if (!row.hasChildNodes()) row.append(document.createElement('br'));
       fragments.append(row);
@@ -109,7 +160,7 @@
     }
     const body = document.createElement('div');
     body.className = 'tutor-message-body';
-    renderText(body, entry.content + (entry.interrupted ? '\n\n（回复已中断）' : ''), entry.sources, current.companion);
+    renderText(body, entry.content + (entry.interrupted ? '\n\n（回复已中断）' : ''), entry.sources, current.companion, entry.role === 'assistant');
     article.append(speaker, body);
     if (entry.sources?.length && pending?.answer !== entry) {
       const used = document.createElement('details');
@@ -258,7 +309,7 @@
   function refreshReply(thread, answer) {
     if (!view?.root.isConnected || view.thread !== thread || !view.pendingMessage) return;
     const nearBottom = view.messages.scrollHeight - view.messages.scrollTop - view.messages.clientHeight < 80;
-    renderText(view.pendingMessage, answer.content || '正在思考…', answer.sources, view.companion);
+    renderText(view.pendingMessage, answer.content || '蛋淑芬思考中…', answer.sources, view.companion, true);
     if (nearBottom) scrollToReply(view);
   }
 
@@ -275,7 +326,7 @@
     const answer = { role: 'assistant', content: '', sources: reference?.sources };
     thread.messages.push(answer);
     const controller = new AbortController();
-    pending = { thread, controller, answer };
+    pending = { thread, controller, answer, renderFrame: 0 };
     current.input.value = '';
     current.status.textContent = '正在回复…';
     store(thread);
@@ -285,9 +336,14 @@
     let result = '回复完成。';
     try {
       const context = reference ? reference.text + (thread.mode === 'solve' && reference.solution ? '\n参考解答\n'+reference.solution : '') : '';
-      await requestReply({ threadId: thread.id, mode: thread.mode, context, messages: history }, controller.signal, chunk => {
+      const reader = current.companion?.key === 'reader/compact' || thread.contextKey.startsWith('pdf/');
+      const readerPath = current.companion?.readingTarget?.();
+      await requestReply({ threadId: thread.id, mode: thread.mode, context, messages: history, reader, readerPath }, controller.signal, chunk => {
         answer.content += chunk;
-        refreshReply(thread, answer);
+        if (!pending.renderFrame) pending.renderFrame = requestAnimationFrame(() => {
+          pending.renderFrame = 0;
+          refreshReply(thread, answer);
+        });
       });
     } catch (error) {
       result = controller.signal.aborted ? '已停止回复。' : error.message === 'Failed to fetch' ? '本地服务未连接，请重新打开。' : error.message;
@@ -298,6 +354,7 @@
       }
     } finally {
       if (!answer.content) thread.messages = thread.messages.filter(item => item !== answer);
+      cancelAnimationFrame(pending.renderFrame);
       pending = null;
       store(thread);
       if (view?.root.isConnected) {
@@ -333,9 +390,9 @@
       model.closest('label').hidden = deep;
       model.required = !deep;
       base.placeholder = deep ? 'http://127.0.0.1:8001' : 'https://服务商地址/v1';
-      form.querySelector('.tutor-key-label').textContent = deep ? 'DeepTutor 登录令牌' : 'API Key';
+      form.querySelector('.tutor-key-label').textContent = deep ? '自建服务登录令牌' : 'API Key';
       form.querySelector('.tutor-settings-note').textContent = deep
-        ? '需已配置模型的 DeepTutor 服务，并支持 WebSocket 2.0。本机关闭鉴权时可留空。'
+        ? '自建服务需已配置模型并支持 WebSocket 2.0。本机关闭鉴权时可留空。'
         : '填写支持 Chat Completions 的服务地址和模型名。本机无密钥接口可留空。';
     }
     function showConfig() {
@@ -427,7 +484,7 @@
     const [savedKind, savedKey] = saved?.contextKey?.split('/') || [];
     const inReader = type === 'reading' || savedKind === 'reader';
     const inKnowledge = type === 'knowledge' || savedKind === 'kb';
-    const active = inReader ? 'library' : inKnowledge ? 'knowledge' : type === 'review' ? 'drills' : sections.some(([section]) => section === type) ? type : '';
+    const active = inReader ? 'library' : inKnowledge ? 'knowledge' : sections.some(([section]) => section === type) ? type : '';
     const study = window.shufendanStudy;
     const findContext = (kind, key) => kind === 'pdf' ? study.context(key) : resolveContext(kind, key);
     root.innerHTML = '<nav class="tutor-workspace-nav" aria-label="答疑工作区">' + sections.map(([section, name]) =>
@@ -441,7 +498,6 @@
       else if (inKnowledge) load = workspace.mountKnowledge(root, saved ? savedKey : id, companionChat);
       else if (active === 'paths') load = workspace.mountPaths(root, id, courseProgress(), requestReply);
       else if (active === 'library') load = study.mountLibrary(root, id);
-      else if (type === 'review') load = study.mountReview(root, id, requestReply);
       else if (active === 'drills') load = study.mountDrills(root, id, findContext, requestReply);
       else load = study.mountNotes(root);
       load.catch(error => { if (root.isConnected) root.textContent = error.message; });
@@ -504,7 +560,7 @@
         <details class="tutor-settings">
           <summary>模型连接设置</summary>
           <form class="tutor-settings-form" autocomplete="off">
-            <label>连接类型<select name="kind"><option value="compatible">OpenAI 兼容接口</option><option value="deeptutor">自建 DeepTutor</option></select></label>
+            <label>连接类型<select name="kind"><option value="compatible">OpenAI 兼容接口</option><option value="deeptutor">自建学习服务</option></select></label>
             <label>服务地址<input name="base" type="url" maxlength="500" required></label>
             <label>模型名称<input name="model" maxlength="160" placeholder="服务商提供的 model ID"></label>
             <label><span class="tutor-key-label"></span><input name="key" type="password" autocomplete="new-password" spellcheck="false" maxlength="4096"></label>
@@ -554,13 +610,27 @@
         let quotePrefix = '';
         companion.insertQuote = text => {
           const draft = current.input.value.startsWith(quotePrefix) ? current.input.value.slice(quotePrefix.length) : current.input.value;
-          quotePrefix = text ? '引用：' + text + '\n\n' : '';
-          current.input.value = (quotePrefix + draft).slice(0, 6000);
+          const prefix = text ? '引用：' + text + '\n\n' : '';
+          if (prefix.length + draft.length > current.input.maxLength) {
+            current.status.textContent = '选中的引用和现有草稿较长。请缩小选取范围或缩短问题。';
+            return false;
+          }
+          quotePrefix = prefix;
+          current.input.value = quotePrefix + draft;
+          current.status.textContent = '';
           current.input.focus();
+          return true;
         };
       }
     }
     const syncSettings = setupSettings(current);
+    if (enabled && !replyMath) {
+      mathModule ??= import(new URL('vendor/katex/katex.mjs', location.href)).then(({ default: katex }) => { replyMath = katex; })
+        .catch(() => { mathModule = undefined; });
+      void mathModule.then(() => {
+        if (replyMath && view === current && root.isConnected && current.thread.messages.length) paintThread(current);
+      });
+    }
     if (enabled) api('state').then(response => response.json()).then(state => {
       if (!root.isConnected || current.testing) return;
       if (JSON.stringify(config) === JSON.stringify(state.config)) return;

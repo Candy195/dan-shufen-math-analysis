@@ -126,8 +126,6 @@ function createFlashcardReview(chapters, lessons, getMistakeTopics) {
   ];
   const allCards = lessons.flatMap(lesson => (mathAnalysisFlashcards[lesson.id] || [])
     .map(([key, type, question, answer]) => ({id:lesson.id+':'+key, lesson, type, question, answer})));
-  let aiCards = [];
-  const escapeText = value => String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const localDate = new Intl.DateTimeFormat('zh-CN',{
     month:'long', day:'numeric', hour:'2-digit', minute:'2-digit'
   });
@@ -181,7 +179,6 @@ function createFlashcardReview(chapters, lessons, getMistakeTopics) {
   }
 
   function getDeck(route, lessonId) {
-    if (route === 'ai') return {title:'AI 错题记忆卡', cards:aiCards, ai:true};
     if (route === 'mistakes') {
       const topics = getMistakeTopics();
       return {title:'错题相关',cards:allCards.filter(card => topics.has(card.lesson.id)),mistakes:true};
@@ -216,7 +213,7 @@ function createFlashcardReview(chapters, lessons, getMistakeTopics) {
     const {due,fresh,next} = partition(scope.cards,now);
     if (next) dueTimer = setTimeout(() => paint(),Math.min(2147483647,Math.max(200,next-now+200)));
     const outcome = completed ? '<p role="status" class="memory-done">本轮已完成 '+completed+' 张卡片。</p>' : '';
-    const empty = !scope.cards.length ? (scope.ai ? 'AI 练习中需订正的题目会自动加入这里。' : '这里会显示错题涉及的知识点。完成练习后可以回来复习。') :
+    const empty = !scope.cards.length ? '这里会显示错题涉及的知识点。完成练习后可以回来复习。' :
       next ? '这组卡片暂时没有到期项。下次复习时间是 '+localDate.format(next)+'。' : '';
     const action = due.length || fresh.length ?
       '<button type="button" class="btn" data-memory-start>'+ (completed ? '开始下一轮' : '开始复习')+'</button>'+
@@ -227,7 +224,7 @@ function createFlashcardReview(chapters, lessons, getMistakeTopics) {
       '<div><dt>未学新卡</dt><dd>'+fresh.length+'</dd></div><div><dt>牌组总数</dt><dd>'+scope.cards.length+' 张</dd></div></dl>';
     const decks = scope.overview ? '<section class="card memory-decks"><h2>按章节选牌组</h2><div class="memory-deck-list">'+
       chapters.map(chapter => deckRow(chapter.title,chapter.id,chapterDeck(chapter).cards,now)).join('')+
-      '</div>'+deckRow('错题相关','mistakes',getDeck('mistakes').cards,now)+deckRow('AI 错题','ai',aiCards,now)+'</section>' : '';
+      '</div>'+deckRow('错题相关','mistakes',getDeck('mistakes').cards,now)+'</section>' : '';
     return '<div class="memory-dashboard">'+
       '<section class="card memory-overview"><div class="memory-section-head"><h2 tabindex="-1" data-memory-focus>'+scope.title+'</h2>'+
       (scope.overview ? '' : '<a class="btn btn-subtle" href="#flashcards">全部牌组</a>')+'</div>'+
@@ -236,12 +233,8 @@ function createFlashcardReview(chapters, lessons, getMistakeTopics) {
 
   function cardMarkup(card) {
     const {reviewed, queue, revealed} = session;
-    const chapter = card.ai ? null : chapters.find(item => item.id === card.lesson.chapter);
-    const question = card.ai ? escapeText(card.question).replaceAll('\n','<br>') : card.question;
-    const answer = card.ai ? escapeText(card.answer).replaceAll('\n','<br>') : card.answer;
-    const links = card.ai ? '<a href="'+escapeText(card.href)+'">回看批改与订正</a>'+
-      (card.sourceHref?.startsWith('#') ? '<a href="'+escapeText(card.sourceHref)+'">回看出题资料</a>' : '') :
-      '<a href="#lesson/'+card.lesson.id+'">回看知识点</a><a href="#methods/'+card.lesson.method+'">解题方法</a><a href="#practice/'+card.lesson.chapter+'">本章练习</a>';
+    const chapter = chapters.find(item => item.id === card.lesson.chapter);
+    const links = '<a href="#lesson/'+card.lesson.id+'">回看知识点</a><a href="#methods/'+card.lesson.method+'">解题方法</a><a href="#practice/'+card.lesson.chapter+'">本章练习</a>';
     const state = revealed ? read(card) : null;
     const grading = ratings.map((rating,index) =>
       '<button type="button" class="memory-grade" data-memory-grade="'+rating.id+'" aria-keyshortcuts="'+(index+1)+'"'+
@@ -251,9 +244,9 @@ function createFlashcardReview(chapters, lessons, getMistakeTopics) {
       '<button type="button" class="btn btn-subtle" data-memory-back>返回牌组</button>'+
       '<span class="meta">第 '+(reviewed+1)+' / '+(reviewed+queue.length)+' 张</span></div>'+
       '<article class="card memory-card">'+
-      '<div class="memory-tags"><span class="chip">'+card.type+'</span><span class="meta">'+(chapter?.title || 'AI 练习')+'</span></div>'+
-      '<h2 class="memory-question" tabindex="-1"'+(revealed?'':' data-memory-focus')+'>'+question+'</h2>'+
-      (revealed ? '<section class="memory-answer"><h3 tabindex="-1" data-memory-focus>参考答案</h3><p>'+answer+'</p></section>'+
+      '<div class="memory-tags"><span class="chip">'+card.type+'</span><span class="meta">'+(chapter?.title || '')+'</span></div>'+
+      '<h2 class="memory-question" tabindex="-1"'+(revealed?'':' data-memory-focus')+'>'+card.question+'</h2>'+
+      (revealed ? '<section class="memory-answer"><h3 tabindex="-1" data-memory-focus>参考答案</h3><p>'+card.answer+'</p></section>'+
         '<p class="memory-rate-label">按实际回忆情况自评</p><div class="memory-ratings" role="group" aria-label="回忆难度">'+grading+'</div>'+
         '<div class="quick memory-links">'+links+'</div>'+
         '<small class="memory-key-hint">键盘 1 至 4 可评分</small>' :
@@ -318,9 +311,8 @@ function createFlashcardReview(chapters, lessons, getMistakeTopics) {
   });
 
   return {
-    mount(container,route,lessonId,generated=[]) {
+    mount(container,route,lessonId) {
       root = container;
-      aiCards = generated;
       scope = getDeck(route,lessonId);
       completed = 0;
       container.addEventListener('click', event => {

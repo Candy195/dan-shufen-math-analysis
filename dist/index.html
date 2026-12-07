@@ -271,10 +271,26 @@ details{border-top:1px solid var(--line);margin-top:12px;padding-top:8px}summary
 .launch-playing{overflow:hidden}
 .launch-splash{position:fixed;inset:0;z-index:100;display:grid;grid-template:minmax(0,1fr)/minmax(0,1fr);width:100%;height:100%;padding:0;border:0;background:linear-gradient(145deg,#f5f1fc,#f7f4fc 58%,#eee8fa);opacity:1;transition:opacity .55s cubic-bezier(.4,0,.2,1)}
 .launch-splash:focus-visible{outline-offset:-6px}
-.launch-splash img{display:block;width:100%;height:100%;min-height:0;object-fit:contain;opacity:0;transform:scale(.99);transition:opacity .24s ease-out,transform .34s ease-out}
-.launch-splash.has-portrait img{opacity:1;transform:scale(1)}
+.launch-mascot,.launch-portrait{grid-area:1/1}
+.launch-mascot{display:grid;place-content:center;justify-items:center;transition:opacity .32s ease}
+.launch-mascot svg{display:block;width:clamp(130px,30vmin,260px);height:auto;position:relative;z-index:1}
+.launch-shadow{width:46%;height:11px;margin-top:-10px;border-radius:50%;background:#61468424;filter:blur(5px)}
+.launch-portrait{display:block;width:100%;height:100%;min-height:0;padding:clamp(8px,2dvh,20px);object-fit:contain;opacity:0;transform:scale(.985);transition:opacity .4s ease,transform .55s ease-out}
+.launch-splash.has-portrait .launch-mascot{opacity:0}
+.launch-splash.has-portrait .launch-portrait{opacity:1;transform:scale(1)}
+.launch-skip{position:absolute;z-index:2;top:max(14px,env(safe-area-inset-top));right:max(18px,env(safe-area-inset-right));padding:7px 12px;border:1px solid #e6dcf3;border-radius:999px;background:#faf7fdee;color:#543485;font:600 .82rem system-ui,sans-serif}
 .launch-splash.is-leaving{opacity:0}
-@media(prefers-reduced-motion:reduce){.launch-splash,.launch-splash img{transition:none;transform:none}}
+@media(prefers-reduced-motion:no-preference){
+  .launch-mascot svg{animation:launch-hop .68s both}
+  .launch-mascot [data-joint="arm-right"]{animation:launch-wave .85s .27s both}
+  .launch-mascot [data-joint="elbow-right"]{animation:launch-elbow .85s .27s both}
+  .launch-shadow{animation:launch-shadow .68s both}
+  @keyframes launch-hop{0%{opacity:0;transform:translateY(30px) scale(.87)}52%{opacity:1;transform:translateY(-13px) scale(1)}78%{transform:translateY(2px) scale(1.025,.98)}100%{transform:none}}
+  @keyframes launch-wave{0%,100%{transform:rotate(0)}32%,62%{transform:rotate(-105deg)}47%,77%{transform:rotate(-82deg)}}
+  @keyframes launch-elbow{0%,100%{transform:rotate(0)}32%,62%{transform:rotate(-22deg)}47%,77%{transform:rotate(-12deg)}}
+  @keyframes launch-shadow{0%{opacity:0;transform:scale(.88)}52%{opacity:.65;transform:scale(.76)}100%{opacity:1;transform:scale(1)}}
+}
+@media(prefers-reduced-motion:reduce){.launch-splash,.launch-mascot,.launch-portrait{transition:none;transform:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important}}
 
 .home-tools{display:grid;gap:14px;margin-top:17px}
@@ -365,8 +381,10 @@ details{border-top:1px solid var(--line);margin-top:12px;padding-top:8px}summary
 </style>
 </head>
 <body>
-<button class="launch-splash" id="launch-splash" type="button" aria-label="跳过开场动画，进入淑芬旦" hidden>
-  <img alt="" decoding="async" fetchpriority="high">
+<button class="launch-splash" id="launch-splash" type="button" aria-label="跳过开场动画，进入蛋淑芬首页" hidden>
+  <span class="launch-mascot" aria-hidden="true"><span class="launch-shadow"></span></span>
+  <img class="launch-portrait" alt="" decoding="async" fetchpriority="high">
+  <span class="launch-skip" aria-hidden="true">跳过</span>
 </button>
 <div id="app-view">
 <a class="skip" href="#main" id="skip">跳到主要内容</a>
@@ -391,7 +409,10 @@ details{border-top:1px solid var(--line);margin-top:12px;padding-top:8px}summary
 </header>
 <div class="workspace">
   <nav class="nav" aria-label="主导航" id="nav"></nav>
-  <main class="frame" id="main" tabindex="-1"></main>
+  <main class="frame" id="main" tabindex="-1">
+    <section id="dan-shufen-question" class="dan-shufen-compact" aria-label="蛋淑芬问答" hidden></section>
+    <div id="page-content"></div>
+  </main>
 </div>
 <aside class="study-reminder" id="study-reminder" aria-label="学习时长提醒" hidden>
   <strong id="study-reminder-title"></strong>
@@ -490,7 +511,13 @@ details{border-top:1px solid var(--line);margin-top:12px;padding-top:8px}summary
 
   const splash = document.getElementById('launch-splash');
   const app = document.getElementById('app-view');
-  const portrait = splash.querySelector('img');
+  const portrait = splash.querySelector('.launch-portrait');
+  const character = document.querySelector('#mascot-trigger svg').cloneNode(true);
+  for (const part of character.querySelectorAll('[id]')) part.id = 'launch-' + part.id;
+  for (const part of character.querySelectorAll('[fill^="url(#"]')) {
+    part.setAttribute('fill', part.getAttribute('fill').replace('url(#', 'url(#launch-'));
+  }
+  splash.querySelector('.launch-mascot').prepend(character);
   const portraits = [
     'hua-luogeng', 'shiing-shen-chern', 'hilbert', 'leibniz', 'lovelace', 'russell', 'polya',
     'gauss', 'cauchy', 'riemann', 'euler', 'taylor', 'euclid', 'descartes', 'fermat',
@@ -505,6 +532,9 @@ details{border-top:1px solid var(--line);margin-top:12px;padding-top:8px}summary
 
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   let closing = false;
+  let mascotReady = false;
+  let portraitReady = false;
+  let mascotTimer;
   let holdTimer;
   let fadeTimer;
   splash.hidden = false;
@@ -512,6 +542,7 @@ details{border-top:1px solid var(--line);margin-top:12px;padding-top:8px}summary
   document.documentElement.classList.add('launch-playing');
 
   function finish() {
+    if (!splash.isConnected) return;
     const restoreFocus = document.activeElement === splash;
     clearTimeout(fadeTimer);
     splash.remove();
@@ -523,10 +554,11 @@ details{border-top:1px solid var(--line);margin-top:12px;padding-top:8px}summary
   function dismiss() {
     if (closing) return;
     closing = true;
-    clearTimeout(imageTimer);
+    clearTimeout(mascotTimer);
     clearTimeout(holdTimer);
     clearTimeout(watchdog);
     document.removeEventListener('keydown', onKeydown);
+    window.removeEventListener('hashchange', dismiss);
     if (!splash.classList.contains('has-portrait') || reducedMotion.matches) {
       finish();
       return;
@@ -539,17 +571,8 @@ details{border-top:1px solid var(--line);margin-top:12px;padding-top:8px}summary
     if (event.key === 'Escape' && !event.defaultPrevented) dismiss();
   }
 
-  const imageTimer = setTimeout(dismiss, 1500);
-  const watchdog = setTimeout(dismiss, 4400);
-  splash.addEventListener('click', dismiss);
-  splash.addEventListener('transitionend', event => {
-    if (closing && event.target === splash && event.propertyName === 'opacity') finish();
-  });
-  document.addEventListener('keydown', onKeydown);
-  portrait.addEventListener('error', dismiss, {once:true});
-  portrait.addEventListener('load', () => {
-    if (closing) return;
-    clearTimeout(imageTimer);
+  function showPortrait() {
+    if (closing || !mascotReady || !portraitReady) return;
     splash.classList.add('has-portrait');
     holdTimer = setTimeout(() => {
       if (document.readyState === 'loading') {
@@ -558,6 +581,28 @@ details{border-top:1px solid var(--line);margin-top:12px;padding-top:8px}summary
         dismiss();
       }
     }, 2200);
+  }
+
+  const watchdog = setTimeout(dismiss, 5400);
+  requestAnimationFrame(() => {
+    if (closing) return;
+    mascotTimer = setTimeout(() => {
+      mascotReady = true;
+      showPortrait();
+    }, reducedMotion.matches ? 450 : 1200);
+  });
+  splash.addEventListener('click', dismiss);
+  splash.addEventListener('transitionend', event => {
+    if (closing && event.target === splash && event.propertyName === 'opacity') finish();
+  });
+  document.addEventListener('keydown', onKeydown);
+  window.addEventListener('hashchange', dismiss);
+  portrait.addEventListener('error', dismiss, {once:true});
+  portrait.addEventListener('load', async () => {
+    try { if (portrait.decode) await portrait.decode(); }
+    catch { dismiss(); return; }
+    portraitReady = true;
+    showPortrait();
   }, {once:true});
   portrait.src = 'splash/' + selected + '.jpg';
 })();
@@ -1720,6 +1765,7 @@ const reminder=document.querySelector('#study-reminder');
 const headerStudyToday=document.querySelector('#top-study-today');
 const headerStudyTotal=document.querySelector('#top-study-total');
 let studyTime={day:'',today:0,total:0,paused:false};
+let desktopWindowHidden = false;
 let studySample=null;
 let studyPageHidden=false;
 let studyStorage=true;
@@ -1845,7 +1891,7 @@ function tickStudyTime() {
     studyTime.total+=added;
     studySession.elapsed+=added;
   }
-  studySample=!studyPageHidden && !studyTime.paused && document.visibilityState==='visible' && document.hasFocus()
+  studySample=!studyPageHidden && !desktopWindowHidden && !studyTime.paused && document.visibilityState==='visible' && document.hasFocus()
     ? {monotonic:now,day}:null;
   if (added || changedDay) saveStudyTime();
   const hours=Math.floor(studyTime.total/studyHour);
@@ -2313,7 +2359,7 @@ function mistakesPage(chapter) {
     group('章末练习','错题复习','单选题答错后自动收录，书面题可以手动加入。')+
     '<div class="mistake-filter"><label for="mistake-chapter">按章节查看</label>'+
     '<select id="mistake-chapter">'+options+'</select>'+
-      btn('flashcards/mistakes','复习错题相关记忆卡','btn-subtle')+btn('ai/review','AI 错题','btn-quiet')+'</div><div class="stack mistake-flow">'+
+      btn('flashcards/mistakes','复习错题相关记忆卡','btn-subtle')+'</div><div class="stack mistake-flow">'+
     section('pending','待复习','开始复习','目前没有待复习的错题。')+
     section('done','已完成复习','查看复习','完成同类变式后，题目会显示在这里。')+
     '<div class="actions">'+btn(chapter?'practice/'+chapter.id:'practice',chapter?'前往本章练习':'选择练习章节','btn-quiet')+'</div></div>';
@@ -2662,22 +2708,91 @@ function choosePractice() {
       btn('practice/'+chapter.id,'开始练习','btn-quiet')+'</article>';
   });
   return group('章末练习','选择练习章节','包含单选、计算和证明题。')+'<div class="actions mistake-entry">'+
-    btn('mistakes','错题复习','btn-subtle')+btn('flashcards','数学分析记忆卡','btn-subtle')+btn('ai/drills','AI 练习','btn-quiet')+'</div>'+
+    btn('mistakes','错题复习','btn-subtle')+btn('flashcards','数学分析记忆卡','btn-subtle')+'</div>'+
     '<div class="chapter-grid">'+cards.join('')+'</div>';
 }
 
 let observer;
 let disposeLessonMotion;
+let pageWorkspace;
+let retainedQuestion;
+let retainedContextKey;
+let requestedChat;
+const questionView = document.getElementById('dan-shufen-question');
+const pageView = document.getElementById('page-content');
+
+const desktop = window.chrome?.webview;
+if (desktop) {
+  const storageKey = 'shufendan-desktop-recent-v1';
+  const recentTarget = /^(?:\/chat\/[\w-]+(?:\?dt_workspace=[\w%-]+)?|#ai\/reading\/[\w-]+~[1-9]\d{0,2})$/;
+  let recent = [];
+  try {
+    const saved = JSON.parse(localStorage.getItem(storageKey));
+    if (Array.isArray(saved)) recent = saved.filter(item => typeof item?.label === 'string' && recentTarget.test(item.target)).slice(0, 3);
+  } catch {}
+
+  const publish = () => desktop.postMessage({ type: 'tray-recent', recent });
+  window.shufendanTray = {
+    remember(target, label) {
+      if (!recentTarget.test(target) || !label) return;
+      const key = target.split(/[~?]/, 1)[0];
+      recent = [{ target, label: label.trim().slice(0, 150) }, ...recent.filter(item => item.target.split(/[~?]/, 1)[0] !== key)].slice(0, 3);
+      try { localStorage.setItem(storageKey, JSON.stringify(recent)); } catch {}
+      publish();
+    }
+  };
+  desktop.addEventListener('message', ({ data }) => {
+    if (typeof data !== 'string') return;
+    if (data === 'window:hidden' || data === 'window:visible') {
+      desktopWindowHidden = data === 'window:hidden';
+      tickStudyTime();
+    } else if (data.startsWith('open:')) {
+      const target = data.slice(5);
+      if (target === '/chat' || recentTarget.test(target) && target.startsWith('/chat/')) {
+        if (location.hash === '#ai' && retainedQuestion) retainedQuestion.openChat(target);
+        else {
+          requestedChat = target;
+          location.hash = '#ai';
+        }
+      } else if (['#ai', '#ai/reading', '#calendar', '#kanban'].includes(target) || recentTarget.test(target)) {
+        const currentReading = pageWorkspace?.readingTarget?.();
+        if (target !== currentReading && !(target === '#ai/reading' && currentReading)) location.hash = target;
+      }
+    }
+  });
+  publish();
+}
+
+function selectTutorChat(path) {
+  if (!location.hash.startsWith('#ai/')) return;
+  requestedChat = path;
+  location.hash = '#ai';
+}
+
 function render() {
   observer?.disconnect();
   disposeLessonMotion?.();
   disposeLessonMotion=null;
   flashcardReview.unmount();
   window.shufendanWorkspace?.unmount();
-  window.danShufenWorkspace?.unmount();
-  window.danShufenCompact?.unmount();
-  if (location.hash === '#deeptutor') history.replaceState(null, '', '#ai');
-  if (/^#ai\/(?:thread|review|pdf)(?:\/|$)|^#ai\/(?:knowledge|paths|drills)\/.+/.test(location.hash)) {
+  pageWorkspace?.dispose();
+  pageWorkspace = undefined;
+  if (location.hash === '#deeptutor' || /^#ai(?:-full)?\/progress(?:\/|$)/.test(location.hash)) {
+    history.replaceState(null, '', '#ai');
+  }
+  const hash = location.hash;
+  if (/^#ai(?:-archive|-full)?\/review(?:\/|$)/.test(hash)) {
+    history.replaceState(null, '', '#mistakes');
+  } else if (/^#flashcards\/ai(?:\/|$)/.test(hash)) {
+    history.replaceState(null, '', '#flashcards/mistakes');
+  } else if (/^#ai\/drills\/?$|^#ai-full\/drills(?:\/|$)/.test(hash)) {
+    history.replaceState(null, '', '#practice');
+  } else if (/^#ai-full\/(library|reader)(?:\/|$)/.test(hash)) {
+    history.replaceState(null, '', '#ai/reading');
+  } else if (/^#ai\/paths\/?$|^#ai\/learning(?:\/|$)|^#ai-full\/(paths|learning)(?:\/|$)/.test(hash)) {
+    history.replaceState(null, '', '#ai');
+  }
+  if (/^#ai\/(?:thread|pdf)(?:\/|$)|^#ai\/(?:knowledge|paths|drills)\/.+/.test(location.hash)) {
     history.replaceState(null, '', location.hash.replace(/^#ai/, '#ai-archive'));
   }
   const [page='home', routeId, routeDetail] = location.hash.slice(1).split('/');
@@ -2691,9 +2806,11 @@ function render() {
   let title = '';
   let content;
   const planning = page === 'calendar' || page === 'kanban';
+  const showQuestion = page === 'ai' && window.danShufenWorkspace.isQuestion(id);
   switch (page) {
     case 'ai':
-      title='蛋淑芬'; content='<section id="dan-shufen-compact" class="dan-shufen-compact" aria-label="蛋淑芬"></section>';
+      title='蛋淑芬';
+      if (!showQuestion) content='<section id="dan-shufen-compact" class="dan-shufen-compact" aria-label="蛋淑芬"></section>';
       break;
     case 'calendar':
     case 'kanban':
@@ -2750,7 +2867,7 @@ function render() {
       title=app?.title || '现实应用'; content=appPage(app,id==='field'&&Object.hasOwn(appFields,detail)?detail:''); break;
     default: break;
   }
-  if (!content) { selected='home'; content=home(); }
+  if (!content && !showQuestion) { selected='home'; content=home(); }
   document.title = title ? title+' · 淑芬旦' : '淑芬旦';
   nav.innerHTML = navigation.map(([route,label])=>'<a href="#'+route+'"'+(route===selected?' aria-current="page"':'')+'>'+icon(route)+label+'</a>').join('');
   const searchLink=document.querySelector('#top-search');
@@ -2760,9 +2877,27 @@ function render() {
   if (selected==='time') timeLink.setAttribute('aria-current','page');
   else timeLink.removeAttribute('aria-current');
   main.classList.toggle('tutor-surface-main', page==='ai-full' || planning);
-  main.innerHTML = content;
-  if (page==='ai') window.danShufenCompact?.mount(main.querySelector('#dan-shufen-compact'),id,detail,tutorContext);
-  if (page==='ai-full' || planning) window.danShufenWorkspace?.mount(main.querySelector('#dan-shufen-workspace'),planning ? page : id,detail,tutorContext,{ compact: planning });
+  questionView.hidden = !showQuestion;
+  pageView.hidden = showQuestion;
+  pageView.innerHTML = content || '';
+  if (showQuestion) {
+    retainedQuestion ||= window.danShufenCompact.mount(questionView,'chat',undefined,tutorContext);
+    if (id && detail) {
+      const contextKey = id+'/'+detail;
+      if (contextKey !== retainedContextKey) {
+        retainedContextKey = contextKey;
+        retainedQuestion.setContext(tutorContext(id,detail));
+      }
+    }
+    if (requestedChat) {
+      retainedQuestion.openChat(requestedChat);
+      requestedChat = undefined;
+    }
+  } else if (page==='ai') {
+    pageWorkspace = window.danShufenCompact.mount(pageView.querySelector('#dan-shufen-compact'),id,detail,tutorContext,selectTutorChat);
+  } else if (page==='ai-full' || planning) {
+    pageWorkspace = window.danShufenWorkspace.mount(pageView.querySelector('#dan-shufen-workspace'),planning ? page : id,detail,tutorContext,{ compact: planning });
+  }
   if (page==='ai-archive') {
     const root=main.querySelector('#ai-tutor');
     root.before(Object.assign(document.createElement('a'), { href:'#ai', className:'btn btn-quiet', textContent:'返回蛋淑芬' }));
@@ -2778,9 +2913,7 @@ function render() {
   }
   if (page==='flashcards') {
     const container = main.querySelector('#flashcard-review');
-    const mount = cards => { if (container.isConnected) flashcardReview.mount(container,id,detail,cards); };
-    if (!id || id==='ai') window.shufendanStudy.reviewCards().then(mount,()=>mount([]));
-    else mount([]);
+    flashcardReview.mount(container,id,detail);
   }
   danShufen.setPage(selected==='home'?'home':page,lesson?.id,chapter?.id);
   paintStudyTime();

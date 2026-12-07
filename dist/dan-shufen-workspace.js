@@ -3,20 +3,15 @@
   const localLauncher = 'http://127.0.0.1:4173/';
   const pages = {
     chat: '/chat',
-    library: '/learning/reading/materials',
-    reader: '/learning/reading',
     knowledge: '/knowledge-bases',
-    paths: '/learning/mastery',
-    drills: '/learning/practice',
-    learning: '/learning/new',
+    favorites: '/notebooks',
     settings: '/settings',
     history: '/space/chat-history',
-    progress: '/settings/progress',
     calendar: '/calendar',
     kanban: '/kanban',
   };
   const contexts = ['lesson', 'example', 'question', 'mistake'];
-  let unmount;
+  const isQuestion = route => !route || route === 'chat' || contexts.includes(route);
 
   function make(tag, text, attrs = {}) {
     const element = document.createElement(tag);
@@ -25,14 +20,15 @@
     return element;
   }
 
-  function mount(root, route, detail, getContext, { compact = false, controls } = {}) {
-    unmount?.();
+  function mount(root, route, detail, getContext, { compact = false, controls, onChatOpen } = {}) {
     const abort = new AbortController();
     let timer;
     let frameTimer;
     let frame;
     let surfaceOrigin;
-    const context = contexts.includes(route) ? getContext(route, detail) : null;
+    let context = contexts.includes(route) ? getContext(route, detail) : null;
+    let nextChat;
+    let currentChat;
     const action = make('button', '重试', { class: 'btn', type: 'button', hidden: '' });
     const title = make('h1', '蛋淑芬');
     const status = make('p', '', { role: 'status' });
@@ -52,7 +48,7 @@
     root.replaceChildren(launcher);
 
     function sendContext() {
-      if (context) frame?.contentWindow?.postMessage({ type: 'shufendan:course-context', context }, surfaceOrigin);
+      frame?.contentWindow?.postMessage({ type: 'shufendan:course-context', context }, surfaceOrigin);
     }
     function onMessage(event) {
       if (event.source !== frame?.contentWindow || event.origin !== surfaceOrigin) return;
@@ -67,11 +63,20 @@
         const link = context?.links.find(entry => entry.href === event.data.href);
         if (link) location.hash = link.href;
       }
+      if (event.data?.type === 'shufendan:chat-location') {
+        const path = event.data.path;
+        if (typeof path !== 'string' || !/^\/chat(?:\/[\w-]+)?(?:\?dt_workspace=[\w%-]*)?$/.test(path)) return;
+        const changed = currentChat !== path;
+        currentChat = path;
+        if (typeof event.data.title === 'string') window.shufendanTray?.remember(path, event.data.title);
+        if (changed) onChatOpen?.(path);
+      }
     }
     window.addEventListener('message', onMessage);
 
     function loadFrame(url) {
       clearTimeout(frameTimer);
+      currentChat = undefined;
       frame.hidden = true;
       action.hidden = true;
       status.textContent = '正在加载蛋淑芬界面。';
@@ -84,15 +89,17 @@
       frame.src = url;
     }
 
-    function openInFrame(page) {
-      if (frame && surfaceOrigin) loadFrame(new URL(pages[page], surfaceOrigin).href);
+    function openChat(path) {
+      if (path !== '/chat' && (path === currentChat || !path.includes('?') && currentChat?.split('?')[0] === path)) return;
+      nextChat = path;
+      if (frame) loadFrame(new URL(path, surfaceOrigin).href);
     }
 
     function showFrame(url) {
       const address = new URL(url);
       if (address.protocol !== 'http:' || address.hostname !== '127.0.0.1') throw new Error('蛋淑芬的本地地址无效。');
       surfaceOrigin = address.origin;
-      const src = new URL(Object.hasOwn(pages, route) ? pages[route] : '/chat', address);
+      const src = new URL(nextChat || (Object.hasOwn(pages, route) ? pages[route] : '/chat'), address);
       frame = make('iframe', '', {
         class: 'tutor-surface-frame',
         title: '蛋淑芬',
@@ -108,8 +115,8 @@
     }
 
     function setControlsDisabled(disabled) {
-      for (const button of [controls.newChat, controls.history, controls.progress, controls.settings]) {
-        button.disabled = disabled;
+      for (const button of [controls.newChat, controls.history, controls.settings]) {
+        if (button) button.disabled = disabled;
       }
     }
 
@@ -136,16 +143,13 @@
 
     if (controls) {
       setControlsDisabled(true);
-      controls.question.addEventListener('click', () => {
-        if (location.hash === '#ai' && frame && new URL(frame.src).pathname !== pages.chat) openInFrame('chat');
-      }, { signal: abort.signal });
       controls.newChat.addEventListener('click', () => {
-        if (route === 'knowledge') location.hash = '#ai';
-        else openInFrame('chat');
+        if (onChatOpen) onChatOpen('/chat');
+        else openChat('/chat');
       }, { signal: abort.signal });
-      controls.history.addEventListener('click', () => openInFrame('history'), { signal: abort.signal });
-      controls.progress.addEventListener('click', () => openInFrame('progress'), { signal: abort.signal });
-      controls.settings.addEventListener('click', () => openInFrame('settings'), { signal: abort.signal });
+      for (const page of ['history', 'settings']) {
+        controls[page].addEventListener('click', () => { location.hash = '#ai/' + page; }, { signal: abort.signal });
+      }
     }
     if (localApp) {
       status.textContent = '正在打开蛋淑芬。';
@@ -156,14 +160,20 @@
       launcher.append(make('a', '已启动，打开蛋淑芬', { href: localLauncher + location.hash, class: 'btn' }));
     }
 
-    unmount = () => {
-      unmount = undefined;
-      abort.abort();
-      clearTimeout(timer);
-      clearTimeout(frameTimer);
-      window.removeEventListener('message', onMessage);
+    return {
+      openChat,
+      setContext(value) {
+        context = value;
+        sendContext();
+      },
+      dispose() {
+        abort.abort();
+        clearTimeout(timer);
+        clearTimeout(frameTimer);
+        window.removeEventListener('message', onMessage);
+      },
     };
   }
 
-  window.danShufenWorkspace = { mount, unmount: () => unmount?.() };
+  window.danShufenWorkspace = { mount, isQuestion };
 })();
